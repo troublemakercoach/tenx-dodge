@@ -1,242 +1,57 @@
-import React, { useEffect, useRef, useState } from "react";
-
-// 10x Dodge — tiny React + canvas game
-// Controls: ← → or A/D to move. Space to pause. Click Start/Reset to (re)begin.
-// Goal: survive and let your score (time) climb. Difficulty ramps automatically.
-
-export default function TenXDodge() {
-  const canvasRef = useRef(null);
-  const rafRef = useRef(0);
-  const runningRef = useRef(false);
-  const keysRef = useRef({ left: false, right: false });
-  const enemiesRef = useRef([]);
-  const lastSpawnRef = useRef(0);
-  const difficultyRef = useRef(1);
-  const startTimeRef = useRef(0);
-  const [score, setScore] = useState(0);
-  const [lives, setLives] = useState(3);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-
-  // Canvas size (logical) — will scale to devicePixelRatio for crispness
-  const W = 900;
-  const H = 540;
-
-  // Player
-  const playerRef = useRef({ x: W / 2 - 20, y: H - 60, w: 40, h: 40, speed: 7 });
-
-  useEffect(() => {
-    const handleDown = (e) => {
-      if (["ArrowLeft", "a", "A"].includes(e.key)) keysRef.current.left = true;
-      if (["ArrowRight", "d", "D"].includes(e.key)) keysRef.current.right = true;
-      if (e.code === "Space") togglePause();
-    };
-    const handleUp = (e) => {
-      if (["ArrowLeft", "a", "A"].includes(e.key)) keysRef.current.left = false;
-      if (["ArrowRight", "d", "D"].includes(e.key)) keysRef.current.right = false;
-    };
-    window.addEventListener("keydown", handleDown);
-    window.addEventListener("keyup", handleUp);
-    setupCanvas();
-    return () => {
-      window.removeEventListener("keydown", handleDown);
-      window.removeEventListener("keyup", handleUp);
-      cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
-  const setupCanvas = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    canvas.style.width = W + "px";
-    canvas.style.height = H + "px";
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawSplash(ctx);
-  };
-
-  const startGame = () => {
-    enemiesRef.current = [];
-    lastSpawnRef.current = 0;
-    difficultyRef.current = 1;
-    startTimeRef.current = performance.now();
-    playerRef.current = { x: W / 2 - 20, y: H - 60, w: 40, h: 40, speed: 7 };
-    setLives(3);
-    setScore(0);
-    setIsPaused(false);
-    setIsRunning(true);
-    runningRef.current = true;
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(loop);
-  };
-
-  const resetGame = () => {
-    setIsRunning(false);
-    setIsPaused(false);
-    runningRef.current = false;
-    cancelAnimationFrame(rafRef.current);
-    const ctx = canvasRef.current.getContext("2d");
-    drawSplash(ctx);
-  };
-
-  const togglePause = () => {
-    if (!isRunning) return; // ignore when not running
-    const next = !isPaused;
-    setIsPaused(next);
-    runningRef.current = !next;
-    if (!next) {
-      // resume
-      startTimeRef.current = performance.now() - score * 1000; // keep score continuity
-      rafRef.current = requestAnimationFrame(loop);
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>10x Dodge — tiny canvas game</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      display: grid;
+      min-height: 100dvh;
+      place-items: center;
+      background: #0b1020;
+      color: #e6f0ff;
     }
-  };
-
-  const loop = (ts) => {
-    if (!runningRef.current) return;
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext("2d");
-
-    // timing & difficulty
-    const elapsed = (ts - startTimeRef.current) / 1000; // seconds
-    setScore(Math.max(0, Math.floor(elapsed)));
-    difficultyRef.current = 1 + Math.min(4, elapsed / 20); // ramps to 5x over ~80s
-
-    // background
-    ctx.fillStyle = "#0b1020";
-    ctx.fillRect(0, 0, W, H);
-
-    // ground
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, H - 40, W, 40);
-
-    // player movement
-    const p = playerRef.current;
-    if (keysRef.current.left) p.x -= p.speed;
-    if (keysRef.current.right) p.x += p.speed;
-    p.x = Math.max(10, Math.min(W - p.w - 10, p.x));
-
-    // spawn enemies
-    if (ts - lastSpawnRef.current > 600 / difficultyRef.current) {
-      lastSpawnRef.current = ts;
-      const size = 14 + Math.random() * 18;
-      const speed = 2 + Math.random() * (2.5 * difficultyRef.current);
-      enemiesRef.current.push({
-        x: 20 + Math.random() * (W - 40),
-        y: -size,
-        r: size,
-        vy: speed,
-        color: `hsl(${Math.floor(Math.random() * 360)}, 80%, 60%)`,
-      });
+    .wrap {
+      width: min(100%, 980px);
+      padding: 16px;
+      text-align: center;
     }
-
-    // update enemies
-    enemiesRef.current.forEach((e) => (e.y += e.vy));
-    enemiesRef.current = enemiesRef.current.filter((e) => e.y - e.r < H);
-
-    // draw enemies
-    enemiesRef.current.forEach((e) => {
-      ctx.beginPath();
-      ctx.fillStyle = e.color;
-      ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    // draw player
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillRect(p.x, p.y, p.w, p.h);
-
-    // HUD
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "16px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace";
-    ctx.fillText(`Score: ${score}s`, 16, 24);
-    ctx.fillText(`Lives: ${lives}`, 16, 46);
-
-    // collisions
-    for (let i = 0; i < enemiesRef.current.length; i++) {
-      const e = enemiesRef.current[i];
-      const collided = rectCircleCollide(p.x, p.y, p.w, p.h, e.x, e.y, e.r);
-      if (collided) {
-        enemiesRef.current.splice(i, 1);
-        i--;
-        if (lives - 1 <= 0) {
-          // game over
-          setLives(0);
-          runningRef.current = false;
-          setIsRunning(false);
-          drawGameOver(ctx);
-          return;
-        } else {
-          setLives((v) => v - 1);
-          // brief flash
-          ctx.save();
-          ctx.globalAlpha = 0.5;
-          ctx.fillStyle = "#ef4444";
-          ctx.fillRect(0, 0, W, H);
-          ctx.restore();
-        }
-      }
+    h1 { font-weight: 800; margin: 0 0 8px; }
+    .controls { margin: 8px 0 16px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    button {
+      font: 600 14px/1 system-ui;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: none;
+      background: #2e8bff;
+      color: white;
+      cursor: pointer;
     }
-
-    // continue
-    rafRef.current = requestAnimationFrame(loop);
-  };
-
-  const rectCircleCollide = (rx, ry, rw, rh, cx, cy, cr) => {
-    const testX = clamp(cx, rx, rx + rw);
-    const testY = clamp(cy, ry, ry + rh);
-    const distX = cx - testX;
-    const distY = cy - testY;
-    return distX * distX + distY * distY <= cr * cr;
-  };
-
-  const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-
-  const drawSplash = (ctx) => {
-    // background
-    ctx.fillStyle = "#0b1020";
-    ctx.fillRect(0, 0, W, H);
-    // title
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 32px Inter, ui-sans-serif, system-ui";
-    ctx.fillText("10x Dodge", 28, 60);
-    ctx.font = "16px Inter, ui-sans-serif, system-ui";
-    ctx.fillText("← → or A/D to move, Space to pause", 28, 92);
-    ctx.fillText("Survive as long as you can. Difficulty ramps.", 28, 116);
-  };
-
-  const drawGameOver = (ctx) => {
-    ctx.fillStyle = "rgba(2,6,23,0.85)";
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 40px Inter, ui-sans-serif, system-ui";
-    ctx.fillText("Game Over", W / 2 - 120, H / 2 - 20);
-    ctx.font = "18px Inter, ui-sans-serif, system-ui";
-    ctx.fillText(`Final score: ${score}s`, W / 2 - 95, H / 2 + 12);
-    ctx.fillText("Click Reset to try again", W / 2 - 120, H / 2 + 44);
-  };
-
-  return (
-    <div className="min-h-screen w-full bg-slate-900 text-slate-100 flex items-center justify-center p-6">
-      <div className="w-[940px]">
-        <div className="flex items-center justify-between mb-3">
-          <h1 className="text-xl font-semibold tracking-tight">10x Dodge — tiny canvas game</h1>
-          <div className="flex items-center gap-2">
-            {!isRunning ? (
-              <button onClick={startGame} className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-900 font-semibold">Start</button>
-            ) : (
-              <button onClick={togglePause} className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-900 font-semibold">{isPaused ? "Resume" : "Pause (Space)"}</button>
-            )}
-            <button onClick={resetGame} className="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600">Reset</button>
-          </div>
-        </div>
-        <div className="rounded-xl overflow-hidden ring-1 ring-slate-700 shadow-xl mx-auto bg-slate-950">
-          <canvas ref={canvasRef} className="block mx-auto" />
-        </div>
-        <p className="text-sm text-slate-300 mt-3">Tip: Use ← → or A/D to move. Press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">Space</kbd> to pause. Score increases by time survived. Lives: {lives}</p>
-      </div>
+    button.secondary { background: #515a6e; }
+    canvas {
+      width: min(960px, 92vw);
+      aspect-ratio: 16/9;
+      border-radius: 14px;
+      background: #0b1020;
+      box-shadow: 0 10px 30px rgba(0,0,0,.45), inset 0 0 0 2px rgba(255,255,255,.04);
+    }
+    .hint { font-size: 12px; color: #b7c9ff; margin-top: 8px; opacity: .9; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>10x Dodge — tiny canvas game</h1>
+    <div class="controls">
+      <button id="startBtn">Start / Reset</button>
+      <button id="pauseBtn" class="secondary">Pause / Resume (Space)</button>
     </div>
-  );
-}
+    <canvas id="game" width="960" height="540" aria-label="10x Dodge game area"></canvas>
+    <p class="hint">Controls: ← → or A/D to move. Space to pause. Click Start/Reset to (re)begin.</p>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
